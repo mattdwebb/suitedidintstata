@@ -50,3 +50,7 @@ depending only on X and cell sizes. The final contrasts and aggregation are
 therefore exactly linear in Y on the full-rank supported domain. Assignment
 and cluster deletion change targets, weights and any shared slope fits;
 these are recomputed. Numerical superposition tests supplement this argument.
+
+## Common adoption (December 2026 update)
+
+Common adoption now uses the all-period state-year regression and integrated evaluation points described in [COMPARATOR_VERSION.md](COMPARATOR_VERSION.md). The ATT(s,t) formulas above apply to staggered adoption. Deletions retain the original analysis rule, re-estimate the supported nuisance model, and recompute weights. Native analytic aggregate covariance remains unsupported.

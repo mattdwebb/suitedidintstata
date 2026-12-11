@@ -3,7 +3,7 @@ set more off
 set type double
 adopath ++ "."
 tempfile reference
-import delimited using "tests/fixtures/upstream_20261211/release.csv", clear varnames(1) asdouble
+import delimited using "tests/fixtures/upstream_20261211/development.csv", clear varnames(1) asdouble
 save `reference'
 foreach design in common staggered single_cohorts {
  forvalues adjusted=0/1 {
@@ -32,4 +32,4 @@ foreach design in common staggered single_cohorts {
   }
  }
 }
-display "PASS current published DID-INT 0.11.0: 54 full and deleted estimates"
+display "PASS current development DID-INT: 54 physical full and deleted estimates"
