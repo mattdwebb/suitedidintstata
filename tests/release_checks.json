@@ -1,6 +1,7 @@
 {
   "tests": [
-    "tests/suite_tests.do"
+    "tests/suite_tests.do",
+    "tests/upstream_20261211.do"
   ],
   "cwd": "."
 }

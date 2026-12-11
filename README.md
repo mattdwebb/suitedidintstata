@@ -99,3 +99,7 @@ Use the repository’s Issues page for a reproducible problem report. Include yo
 software version, a small artificial dataset, and the exact command. Do not post
 confidential research data. For developers, `tests/run_release_tests.ps1` runs the
 native Stata checks and records their status with a licensed Stata installation.
+
+## Current upstream compatibility
+
+The December 2026 audit verifies ATT and complete cluster-jackknife agreement with Eric Jamieson’s published DiDInt.jl v0.11.0. His newer, unreleased main branch changes the common-adoption estimator to use all pre-treatment periods; this package retains the documented last-pre-period definition. [Comparison settings, evidence, and the distinction](COMPARATOR_VERSION.md).

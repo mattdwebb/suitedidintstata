@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-11",
+  "language": "stata",
+  "suite_changes": "upstream validation; no estimator definition changes",
+  "maximum_absolute_gaps": {
+    "estimate": 3.9968028886505635e-15,
+    "jackknife_se": 1.4988010832439613e-15
+  },
+  "execution": "Local native interpreter, including licensed Stata where applicable. GitHub CI is reported separately.",
+  "known_limits": "Unreleased DID-INT 0.12.0 common-adoption definition is not implemented; see COMPARATOR_VERSION.md"
+}
