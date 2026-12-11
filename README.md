@@ -99,3 +99,7 @@ Use the repository’s Issues page for a reproducible problem report. Include yo
 software version, a small artificial dataset, and the exact command. Do not post
 confidential research data. For developers, `tests/run_release_tests.ps1` runs the
 native Stata checks and records their status with a licensed Stata installation.
+
+## Current upstream compatibility
+
+Common adoption now matches Eric Jamieson’s DiDInt.jl 0.12.0 development calculation: a weighted state-year regression uses all pre-treatment periods, with treated-population standardization for integrated covariates. Staggered-adoption jackknives retain the original aggregation if a cohort disappears. [Definition, deletion rules, and independent numerical checks](COMPARATOR_VERSION.md).

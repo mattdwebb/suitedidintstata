@@ -1,5 +1,9 @@
 # Method specification
 
+Common-adoption DID-INT uses the all-period state-year regression described in
+the final section below. The state-time DID-INT formulas that follow apply to
+staggered adoption. UN-DID retains its separate comparison definition.
+
 This suite adapter supports cluster-period microdata with finite required row values, absorbing
 cluster-level adoption, never-treated controls, and weighting="both".
 Never-treated adoption is 0. Positive adoption dates need both pre and post
@@ -50,3 +54,7 @@ depending only on X and cell sizes. The final contrasts and aggregation are
 therefore exactly linear in Y on the full-rank supported domain. Assignment
 and cluster deletion change targets, weights and any shared slope fits;
 these are recomputed. Numerical superposition tests supplement this argument.
+
+## Common adoption (December 2026 update)
+
+Common adoption now uses the all-period state-year regression and integrated evaluation points described in [COMPARATOR_VERSION.md](COMPARATOR_VERSION.md). The ATT(s,t) formulas above apply to staggered adoption. Deletions retain the original analysis rule, re-estimate the supported nuisance model, and recompute weights. Native analytic aggregate covariance remains unsupported.

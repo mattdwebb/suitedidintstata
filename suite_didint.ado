@@ -4,7 +4,10 @@ program define suite_didint, eclass sortpreserve
     syntax varlist(numeric min=1) [if] [in], TIME(varname numeric) CLuster(varname) ///
         [GVAR(varname numeric) TREATment(varname numeric) IVAR(varname) ///
         DATAMode(string) INference(string) ASSIGNments(name) ///
-        REPS(integer 999) SEED(integer 0) EXACT NULL(real 0) CCC(string)]
+        REPS(integer 999) SEED(integer 0) EXACT NULL(real 0) CCC(string) ADOption(string)]
+    if "`adoption'"=="" local adoption auto
+    if !inlist("`adoption'","auto","common","staggered") exit 198
+    local adoptioncode=cond("`adoption'"=="auto",0,cond("`adoption'"=="common",1,2))
     if "`gvar'" == "" & "`treatment'" == "" {
         di as error "INVALID_INPUT: supply gvar or treatment"
         exit 198
@@ -53,13 +56,13 @@ program define suite_didint, eclass sortpreserve
         quietly egen long `iid' = group(`ivar') if `touse'
         local unitarg `iid'
     }
-    tempname RES DEL DRAWS CELLS ASSN b
+    tempname RES DEL DRAWS CELLS REGCELLS ASSN b
     local rngstate = c(rngstate)
     quietly set seed `seed'
     local ex = ("`exact'" != "")
     capture noisily mata: _sdidint_run("`varlist'","`time'","`sid'","`gvar'", ///
         "`treatment'","`unitarg'","`touse'","`assignments'","`inference'", ///
-        `reps',`ex',2,`null',"`RES'","`DEL'","`DRAWS'","`CELLS'","`ASSN'")
+        `reps',`ex',2,`null',"`RES'","`DEL'","`DRAWS'","`CELLS'","`ASSN'",`adoptioncode',"`REGCELLS'")
     local rc = _rc
     quietly set rngstate `rngstate'
     if `rc' exit `rc'
@@ -91,8 +94,18 @@ program define suite_didint, eclass sortpreserve
     matrix colnames `CELLS' = cluster g t base estimate target_weight normalized_weight controls_used controls_eligible
     matrix colnames `DRAWS' = beta
     ereturn scalar n_cells_eligible=`eligible_count'
-    ereturn scalar n_cells_used=rowsof(`CELLS')
-    ereturn matrix att_st = `CELLS'
+    if `RES'[1,14]==0 {
+        ereturn scalar n_cells_used=rowsof(`CELLS')
+        ereturn matrix att_st = `CELLS'
+        ereturn local adoption "staggered"
+    }
+    else {
+        matrix colnames `REGCELLS'=cluster time cell_weight standardized_outcome treatment coefficient_weight
+        ereturn scalar n_cells_used=rowsof(`REGCELLS')
+        ereturn scalar n_cells_eligible=rowsof(`REGCELLS')
+        ereturn matrix regression_cells=`REGCELLS'
+        ereturn local adoption "common"
+    }
     ereturn matrix delete_estimates = `DEL'
     ereturn matrix ri_statistics = `DRAWS'
     ereturn matrix assignments = `ASSN'
@@ -102,6 +115,7 @@ program define suite_didint, eclass sortpreserve
     ereturn local native_method "UNSUPPORTED"
     ereturn local data_mode "`datamode'"
     ereturn local target_label "ATT(s,t)-first; target-cell size weights"
+    if `RES'[1,14]==1 ereturn local target_label "Common-adoption group-period regression ATT; cell-count weights"
     ereturn local support_policy "estimable state-year contrasts and control comparisons"
     ereturn local covariate_mode "target-standardized CCC int"
     ereturn local status "PASS"
@@ -203,11 +217,88 @@ real matrix _sdidint_cells(real colvector y, real matrix X, real colvector s,
     return(result)
 }
 
+real scalar _sdidint_common_mode(real colvector a, real scalar adoption)
+{
+    return(adoption==1 | (adoption==0 & rows(uniqrows(sort(select(a,a:>0),1)))==1))
+}
+
+real matrix _sdidint_common(real colvector y, real matrix X, real colvector s,
+    real colvector ti, real colvector times, real colvector a, real scalar omit)
+{
+    real scalar G,T,q,h,i,t,j,c,den,total
+    real colvector active,cohorts,ix,n,ownn,timen,w,d,dr,loading,rw,sums,period,region
+    real matrix coef,xbar,nullspace,Z,inverse,own,bytime,out,targets,wgrid,dgrid,schur
+    real rowvector pooled,target
+    G=rows(a); T=rows(times); q=1+cols(X)
+    active=selectindex((1::G):!=omit)
+    cohorts=uniqrows(sort(select(a[active],a[active]:>0),1))
+    if(rows(cohorts)!=1 | !sum(a[active]:==0)) return(J(0,6,.))
+    n=J(G*T,1,0); coef=xbar=J(G*T,q,0)
+    nullspace=J(G*T*q,q,0)
+    own=J(G,q,0); bytime=J(T,q,0); pooled=J(1,q,0)
+    ownn=J(G,1,0); timen=J(T,1,0)
+    for(h=1;h<=rows(active);h++) for(t=1;t<=T;t++) {
+        i=active[h]; c=(i-1)*T+t
+        ix=selectindex((s:==i):&(ti:==t))
+        if(!rows(ix)) continue
+        Z=(J(rows(ix),1,1),X[ix,.]); inverse=pinv(Z)
+        n[c]=rows(ix); coef[c,.]=(inverse*y[ix])'; xbar[c,.]=mean(Z)
+        nullspace[|(c-1)*q+1,1\c*q,q|]=I(q)-inverse*Z
+        if(a[i]>0 & times[t]>=cohorts[1]) {
+            own[i,.]=own[i,.]+n[c]*xbar[c,.]; ownn[i]=ownn[i]+n[c]
+            bytime[t,.]=bytime[t,.]+n[c]*xbar[c,.]; timen[t]=timen[t]+n[c]
+            pooled=pooled+n[c]*xbar[c,.]
+        }
+    }
+    total=sum(ownn)
+    if(!total) return(J(0,6,.))
+    pooled=pooled/total
+    for(i=1;i<=G;i++) own[i,.]=ownn[i]>0 ? own[i,.]/ownn[i] : pooled
+    for(t=1;t<=T;t++) bytime[t,.]=timen[t]>0 ? bytime[t,.]/timen[t] : pooled
+    out=J(0,6,.); targets=J(0,q,.)
+    wgrid=dgrid=J(G,T,0)
+    for(h=1;h<=rows(active);h++) for(t=1;t<=T;t++) {
+        i=active[h]; c=(i-1)*T+t
+        if(!n[c]) continue
+        if(a[i]>0) target=times[t]>=cohorts[1] ? xbar[c,.] : own[i,.]
+        else target=times[t]>=cohorts[1] ? bytime[t,.] : pooled
+        out=out\(i,times[t],n[c],target*coef[c,.]',a[i]>0 & times[t]>=cohorts[1],c)
+        wgrid[i,t]=n[c]; dgrid[i,t]=a[i]>0 & times[t]>=cohorts[1]
+        targets=targets\target
+    }
+    w=out[,3]; d=out[,5]
+    rw=J(G,1,0); ix=selectindex(rowsum(wgrid):>0)
+    rw[ix]=1:/rowsum(wgrid)[ix]
+    sums=rowsum(wgrid:*dgrid)
+    schur=diag(colsum(wgrid)')-wgrid'*(wgrid:*rw)
+    period=pinv(schur)*(colsum(wgrid:*dgrid)'-wgrid'*(rw:*sums))
+    region=rw:*(sums-wgrid*period)
+    dr=J(rows(out),1,.)
+    for(j=1;j<=rows(out);j++) {
+        c=out[j,6]; t=mod(c-1,T)+1
+        dr[j]=d[j]-region[out[j,1]]-period[t]
+    }
+    den=sum(w:*dr:*d)
+    if(den<=1e-11*sum(w:*d) | den>=.) return(J(0,6,.))
+    loading=w:*dr/den
+    for(j=1;j<=rows(out);j++) {
+        c=out[j,6]; target=loading[j]*targets[j,.]
+        if(max(abs(target*nullspace[|(c-1)*q+1,1\c*q,q|]))>1e-9*max((1,max(abs(target))))) return(J(0,6,.))
+    }
+    out[,6]=loading
+    return(out)
+}
+
 real scalar _sdidint_point(real colvector y, real matrix X, real colvector s,
     real colvector ti, real colvector times, real colvector a,
-    real scalar kind, real scalar omit)
+    real scalar kind, real scalar omit, real scalar adoption)
 {
     real matrix r
+    if(kind==2 & _sdidint_common_mode(a,adoption)) {
+        r=_sdidint_common(y,X,s,ti,times,a,omit)
+        if(!rows(r)) return(.)
+        return(sum(r[,4]:*r[,6]))
+    }
     r=_sdidint_cells(y,X,s,ti,times,a,kind,omit)
     if (rows(r)==0) return(.)
     return(sum(r[,5]:*r[,6])/sum(r[,6]))
@@ -215,13 +306,13 @@ real scalar _sdidint_point(real colvector y, real matrix X, real colvector s,
 
 real rowvector _sdidint_jk(real colvector y, real matrix X, real colvector s,
     real colvector ti, real colvector times, real colvector a,
-    real scalar kind, real scalar null)
+    real scalar kind, real scalar null, real scalar adoption)
 {
     real scalar G,i,est,se,stat,p,status
     real colvector deleted
     G=rows(a); deleted=J(G,1,.)
-    est=_sdidint_point(y,X,s,ti,times,a,kind,0)
-    for (i=1;i<=G;i++) deleted[i]=_sdidint_point(y,X,s,ti,times,a,kind,i)
+    est=_sdidint_point(y,X,s,ti,times,a,kind,0,adoption)
+    for (i=1;i<=G;i++) deleted[i]=_sdidint_point(y,X,s,ti,times,a,kind,i,adoption)
     se=stat=p=.; status=1
     if (!any(deleted:>=.)) {
         se=sqrt((G-1)/G*sum((deleted:-mean(deleted)):^2))
@@ -290,12 +381,12 @@ void _sdidint_run(string scalar vars, string scalar timevar, string scalar svar,
     string scalar touse, string scalar assname, string scalar inf,
     real scalar reps, real scalar exact, real scalar kind, real scalar null,
     string scalar resname, string scalar delname, string scalar drawname,
-     string scalar cellname, string scalar assout)
+     string scalar cellname, string scalar assout, real scalar adoption, string scalar regname)
 {
-    real matrix YX,X,ass,cell,stats,check
+    real matrix YX,X,ass,cell,stats,check,regcells
     real colvector y,s,rawtime,times,ti,a,gv,dv,iv,ix,ds,pos,labels,ids
     real rowvector jk
-    real scalar G,T,N,i,t,g,B,r,est,betap,bhits,tol,bstatus,space
+    real scalar G,T,N,i,t,g,B,r,est,betap,bhits,tol,bstatus,space,common
     YX=st_data(.,tokens(vars),touse); y=YX[,1]
     N=rows(y)
     if (cols(YX)>1) X=YX[,2..cols(YX)]
@@ -356,14 +447,24 @@ void _sdidint_run(string scalar vars, string scalar timevar, string scalar svar,
     }
     if (sum(a:>0)==0 | sum(a:==0)==0)
         _sdidint_fail("IDENTIFICATION_FAILURE: treated and never clusters required")
-    cell=_sdidint_cells(y,X,s,ti,times,a,kind,0)
-    if (rows(cell)==0) _sdidint_fail("IDENTIFICATION_FAILURE: no estimable treated state-year comparison")
-    est=sum(cell[,5]:*cell[,6])/sum(cell[,6])
-    cell=(cell[,1..6],cell[,6]/sum(cell[,6]),cell[,7..8])
+    common=kind==2 & _sdidint_common_mode(a,adoption)
+    if(common) {
+        regcells=_sdidint_common(y,X,s,ti,times,a,0)
+        if(!rows(regcells)) _sdidint_fail("IDENTIFICATION_FAILURE: common-adoption regression is unidentified")
+        est=sum(regcells[,4]:*regcells[,6])
+        cell=J(1,9,.)
+    }
+    else {
+        cell=_sdidint_cells(y,X,s,ti,times,a,kind,0)
+        if (rows(cell)==0) _sdidint_fail("IDENTIFICATION_FAILURE: no estimable treated state-year comparison")
+        est=sum(cell[,5]:*cell[,6])/sum(cell[,6])
+        cell=(cell[,1..6],cell[,6]/sum(cell[,6]),cell[,7..8])
+        regcells=J(1,6,.)
+    }
     jk=J(1,4+G,.); betap=.; bhits=.; B=0
     bstatus=.
     if (strpos(inf,"jackknife"))
-        jk=_sdidint_jk(y,X,s,ti,times,a,kind,null)
+        jk=_sdidint_jk(y,X,s,ti,times,a,kind,null,adoption)
     ass=J(1,G,.); stats=J(1,1,.)
     if (strpos(inf,"ri_beta")) {
         if (null!=0) _sdidint_fail("UNSUPPORTED: randomization supports zero null only")
@@ -380,7 +481,7 @@ void _sdidint_run(string scalar vars, string scalar timevar, string scalar svar,
         }
         stats=J(B,1,.)
         for (r=1;r<=B;r++) {
-            stats[r,1]=_sdidint_point(y,X,s,ti,times,ass[r,.]',kind,0)
+            stats[r,1]=_sdidint_point(y,X,s,ti,times,ass[r,.]',kind,0,adoption)
         }
         bhits=0; bstatus=0
         for (r=1;r<=B;r++) {
@@ -394,10 +495,11 @@ void _sdidint_run(string scalar vars, string scalar timevar, string scalar svar,
     labels=uniqrows(sort(a,1)); space=lngamma(G+1)
     for (i=1;i<=rows(labels);i++) space=space-lngamma(sum(a:==labels[i])+1)
     space=round(exp(space))
-    st_matrix(resname,(est,N,G,jk[1..3],G-1,betap,bhits,B,jk[4],bstatus,space))
+    st_matrix(resname,(est,N,G,jk[1..3],G-1,betap,bhits,B,jk[4],bstatus,space,common))
     st_matrix(delname,jk[5..4+G]')
     st_matrix(drawname,stats)
     st_matrix(cellname,cell)
     st_matrix(assout,ass)
+    st_matrix(regname,regcells)
 }
 end
