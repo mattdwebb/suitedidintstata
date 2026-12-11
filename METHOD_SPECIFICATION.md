@@ -1,5 +1,9 @@
 # Method specification
 
+Common-adoption DID-INT uses the all-period state-year regression described in
+the final section below. The state-time DID-INT formulas that follow apply to
+staggered adoption. UN-DID retains its separate comparison definition.
+
 This suite adapter supports cluster-period microdata with finite required row values, absorbing
 cluster-level adoption, never-treated controls, and weighting="both".
 Never-treated adoption is 0. Positive adoption dates need both pre and post
