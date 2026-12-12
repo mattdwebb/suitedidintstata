@@ -2,7 +2,8 @@
   "tests": [
     "tests/suite_tests.do",
     "tests/upstream_20261211.do",
-    "tests/common_adoption.do"
+    "tests/common_adoption.do",
+    "tests/prepared_inference.do"
   ],
   "cwd": "."
 }
